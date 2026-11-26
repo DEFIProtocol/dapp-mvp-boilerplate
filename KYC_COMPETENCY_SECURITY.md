@@ -1,25 +1,24 @@
-# KYC & Competency Test System - Security & Implementation Guide
+# KYC & Community Voucher System - Security & Implementation Guide
 
 ## Overview
 
-This document provides comprehensive information about the KYC (Know Your Customer) registration and Competency Test system, including security features, implementation details, and usage guidelines.
+This document describes the retained KYC registration/review system and open wallet-based community voucher claims. The competency portal and its submission/result APIs have been retired. Historical competency database records remain for retention; the question set is preserved in [zReadMe/KYCompetencygate.md](zReadMe/KYCompetencygate.md).
 
 ## Table of Contents
 
 1. [System Architecture](#system-architecture)
 2. [Security Features](#security-features)
-3. [Competency Test](#competency-test)
-4. [KYC Registration](#kyc-registration)
-5. [API Endpoints](#api-endpoints)
-6. [Database Schema](#database-schema)
-7. [Security Best Practices](#security-best-practices)
-8. [Troubleshooting](#troubleshooting)
+3. [KYC Registration](#kyc-registration)
+4. [API Endpoints](#api-endpoints)
+5. [Database Schema](#database-schema)
+6. [Security Best Practices](#security-best-practices)
+7. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## System Architecture
 
-### State-Gated Onboarding Flow
+### Independent Community, KYC, and Voucher Flows
 
 ```
 ┌─────────────────┐
@@ -27,29 +26,9 @@ This document provides comprehensive information about the KYC (Know Your Custom
 └────────┬────────┘
          │
          ▼
-┌─────────────────┐
-│ KYC Registration│ ◄── AES-256 Encryption
-└────────┬────────┘     Identity Hashing
-         │              Duplicate Detection
-         ▼
-┌─────────────────┐
-│  KYC_VERIFIED   │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Competency Test │ ◄── 10 Questions
-└────────┬────────┘     100% Required
-         │              3 Attempts Max
-         ▼              Answer Randomization
-┌─────────────────┐
-│COMPETENCY_PASSED│
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Voucher Claim   │ ◄── EIP-712 Signature
-└─────────────────┘     Multi-sig Ready
+         ├──► Wallet profile creation (no competency or KYC gate; a dedicated join form is future work)
+         ├──► Optional KYC registration ──► encrypted data and duplicate review
+         └──► Signed wallet proof ──► community voucher claim (no KYC required)
 ```
 
 ### Key States
@@ -57,13 +36,8 @@ This document provides comprehensive information about the KYC (Know Your Custom
 **KYC Status:**
 - `UNVERIFIED` - Initial state
 - `PENDING_REVIEW` - Duplicate identity detected, awaiting admin review
-- `KYC_VERIFIED` - Identity verified, can proceed to competency test
+- `KYC_VERIFIED` - Identity verified for services that require KYC
 - `KYC_REJECTED` - Identity rejected by admin
-
-**Competency Status:**
-- `NOT_STARTED` - Initial state after KYC verification
-- `COMPETENCY_PASSED` - Passed the test (10/10 correct)
-- `COMPETENCY_FAILED` - Failed the test (< 10/10 correct)
 
 ---
 
@@ -104,7 +78,7 @@ const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
 - Military-grade encryption (AES-256)
 - Authenticated encryption (GCM mode prevents tampering)
 - Unique IV per document
-- 7-day automatic expiry for document purging
+- GCM authentication detects tampering; retention and deletion are governed separately
 
 ### 3. **Wallet Signature Verification**
 
@@ -113,7 +87,7 @@ const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
 **Implementation:**
 ```typescript
 const payload = {
-  action: "KYC_REGISTRATION", // or "COMPETENCY_SUBMIT"
+  action: "KYC_REGISTRATION",
   wallet_address: address.toLowerCase(),
   timestamp: Math.floor(Date.now() / 1000)
 };
@@ -127,95 +101,9 @@ const signature = await signMessageAsync({ message });
 - Wallet address verification
 - Prevents unauthorized submissions
 
-### 4. **Answer Randomization**
+### Retired Competency Gate
 
-**Purpose:** Prevent cheating by randomizing answer order
-
-**Implementation:**
-```typescript
-// Fisher-Yates shuffle algorithm
-function shuffleAnswers(answers) {
-  const shuffled = [...answers];
-  const mapping = [];
-  
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    [mapping[i], mapping[j]] = [mapping[j], mapping[i]];
-  }
-  
-  return { shuffled, mapping };
-}
-```
-
-**Features:**
-- Each user sees answers in different order
-- Mapping stored client-side only
-- Backend validates using original indices
-- Prevents answer sharing between users
-
-### 5. **Attempt Limiting**
-
-**Purpose:** Prevent brute-force attempts
-
-**Features:**
-- Maximum 3 attempts per wallet (lifetime)
-- Attempts tracked in database
-- Admin can reset if needed
-- Clear feedback on remaining attempts
-
----
-
-## Competency Test
-
-### Test Structure
-
-**10 Questions** covering:
-1. Global commodity pricing systems
-2. Market interventions and independent producers
-3. Centralized vs. decentralized systems
-4. Blockchain settlement advantages
-5. Network resilience
-6. Derivatives and risk hedging
-7. Currency debasement effects
-8. Proof-of-uniqueness mechanisms
-9. Price controls and supply chains
-10. Just-in-time inventory fragilities
-
-### Passing Requirements
-
-- **Score Required:** 10/10 (100%)
-- **Attempts Allowed:** 3 total (lifetime)
-- **Prerequisites:** KYC_VERIFIED status
-- **Time Limit:** None (users can take their time)
-
-### Answer Validation
-
-```typescript
-// All correct answers are at index 0 in the original array
-const answerKey = {
-  q1: 0,  // "The US Dollar and Eurodollar markets"
-  q2: 0,  // "It temporarily suppresses market prices..."
-  q3: 0,  // "They lack sovereign debt-printing capacity..."
-  // ... etc
-};
-
-// User submits shuffled indices, backend maps back to original
-const score = Object.entries(answerKey).filter(([qId, correctIdx]) => 
-  answers[qId] === correctIdx
-).length;
-
-const passed = score === 10;
-```
-
-### User Experience
-
-1. **Start Quiz:** Navigate to `/account/competency-test/quiz`
-2. **Answer Questions:** One question at a time, can navigate back/forward
-3. **Review Answers:** Can change answers before final submission
-4. **Submit:** Wallet signature required
-5. **Results:** Immediate feedback with explanations
-6. **Retry:** If failed, can retry (up to 3 total attempts)
+The former competency quiz, portal, answer evaluator, and competency submission/result endpoints are no longer active. Existing `competency_status` values and `competency_submissions` rows are retained in the database, but are not used to authorize community access or voucher claims. The archived question set remains in [zReadMe/KYCompetencygate.md](zReadMe/KYCompetencygate.md).
 
 ---
 
@@ -278,8 +166,8 @@ User A registers again
 
 ### Document Expiry
 
-- KYC documents are encrypted and stored for **7 days**
-- After 7 days, documents should be purged (implement cleanup job)
+- KYC documents are encrypted and currently stored without an automatic expiry (`expires_at` is null)
+- Apply the project's documented retention policy and purge process; do not assume an automatic cleanup job exists
 - Identity hash remains for duplicate detection
 - User status is preserved
 
@@ -316,54 +204,8 @@ Register KYC information
 }
 ```
 
-#### POST `/api/onboarding/competency/submit`
-Submit competency test answers
-
-**Request:**
-```json
-{
-  "wallet_address": "0x...",
-  "answers": {
-    "q1": 0,
-    "q2": 0,
-    "q3": 0,
-    // ... all 10 questions
-  },
-  "message": "{\"action\":\"COMPETENCY_SUBMIT\",\"wallet_address\":\"0x...\",\"timestamp\":1234567890}",
-  "signature": "0x..."
-}
-```
-
-**Response:**
-```json
-{
-  "success": true,
-  "score": 10,
-  "passed": true,
-  "status": "COMPETENCY_PASSED",
-  "attempts_used": 1,
-  "attempts_remaining": 2
-}
-```
-
-#### GET `/api/onboarding/competency/result/:address`
-Get competency test status and attempt count
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "kyc_status": "KYC_VERIFIED",
-    "competency_status": "COMPETENCY_PASSED",
-    "attempt_count": 1,
-    "attempts_remaining": 2
-  }
-}
-```
-
 #### GET `/api/onboarding/kyc/status/:address`
-Get KYC and competency status
+Get KYC status and review information
 
 **Response:**
 ```json
@@ -371,20 +213,20 @@ Get KYC and competency status
   "success": true,
   "data": {
     "kyc_status": "KYC_VERIFIED",
-    "competency_status": "COMPETENCY_PASSED",
     "review_task": null
   }
 }
 ```
 
 #### POST `/api/onboarding/voucher/claim`
-Claim voting rights voucher (after passing both KYC and competency)
+Claim one community voucher per wallet. KYC and competency are not required. The request must include a fresh signed `VOUCHER_CLAIM` wallet message; the route creates a basic user profile if needed.
+
+The EIP-712 domain and field layout remain unchanged. For new open claims, the legacy `identity_hash` field is a deterministic wallet-scoped bytes32 value and `voucher_type` is `COMMUNITY_VOUCHER`; this changes the field's semantics from KYC identity. Verify any deployed voucher consumer accepts these values before deploying the backend change.
 
 **Request:**
 ```json
 {
   "wallet_address": "0x...",
-  "voucher_type": "COMPETENCY_VOUCHER",
   "message": "{\"action\":\"VOUCHER_CLAIM\",\"wallet_address\":\"0x...\",\"timestamp\":1234567890}",
   "signature": "0x..."
 }
@@ -398,7 +240,7 @@ Claim voting rights voucher (after passing both KYC and competency)
     "payload": {
       "wallet_address": "0x...",
       "identity_hash": "0x...",
-      "voucher_type": "COMPETENCY_VOUCHER",
+      "voucher_type": "COMMUNITY_VOUCHER",
       "issued_at": 1234567890
     },
     "signature": "0x..." // EIP-712 signature
@@ -497,14 +339,14 @@ CREATE TABLE kyc_review_tasks (
 );
 ```
 
-### competency_submissions
+### competency_submissions (legacy; retained for historical records)
 ```sql
 CREATE TABLE competency_submissions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  answers JSONB NOT NULL,  -- Stores user's answers
-  score INTEGER NOT NULL,  -- 0-10
-  passed BOOLEAN NOT NULL,  -- true if score === 10
+  answers JSONB NOT NULL,
+  score INTEGER NOT NULL,
+  passed BOOLEAN NOT NULL,
   submitted_at TIMESTAMP DEFAULT NOW()
 );
 ```
@@ -539,11 +381,9 @@ CREATE TABLE voucher_issuances (
    - Data is encrypted and auto-expires after 7 days
    - Identity hash prevents duplicate registrations
 
-3. **Competency Test**
-   - Take your time (no time limit)
-   - Review all answers before submitting
-   - You have 3 attempts - use them wisely
-   - Answers are randomized - don't share screenshots
+3. **Voucher Claims**
+  - Verify the wallet-signature prompt and only sign a claim you initiated
+  - Vouchers are issued once per wallet; wallet-level uniqueness is not proof of one-person-one-wallet
 
 ### For Administrators
 
@@ -574,7 +414,7 @@ CREATE TABLE voucher_issuances (
 ### Environment Variables
 
 ```bash
-# Required for KYC/Competency System
+# Required for KYC and voucher signing
 KYC_AES_KEY=<64-char-hex-string>  # 32 bytes for AES-256
 KYC_HASH_SECRET=<random-secret-string>
 KYC_VOUCHER_SIGNING_PRIVATE_KEY=<ethereum-private-key>
@@ -591,13 +431,9 @@ VOUCHER_CONTRACT_ADDRESS=0x...
 
 ### Common Issues
 
-#### "Competency submission requires KYC_VERIFIED status"
-**Cause:** User hasn't completed KYC or is in PENDING_REVIEW state  
-**Solution:** Complete KYC registration first, or wait for admin review
-
-#### "Maximum attempts (3) reached"
-**Cause:** User has failed the test 3 times  
-**Solution:** Contact admin for attempt reset (requires manual database update)
+#### Voucher claim returns an authorization error
+**Cause:** The wallet proof is invalid, stale, or does not match the requested wallet.
+**Solution:** Connect the intended wallet and sign a fresh `VOUCHER_CLAIM` message.
 
 #### "Signed wallet message timestamp is outside the allowed window"
 **Cause:** System clock is out of sync or signature is old  
@@ -607,22 +443,7 @@ VOUCHER_CONTRACT_ADDRESS=0x...
 **Cause:** Another wallet has registered with same identity data  
 **Solution:** Wait for admin review, or contact support if legitimate
 
-#### Quiz answers not randomizing
-**Cause:** Browser cache or component not re-rendering  
-**Solution:** Hard refresh page (Ctrl+Shift+R), quiz generates new shuffle on mount
-
 ### Admin Operations
-
-#### Reset Competency Attempts
-```sql
--- Delete all submissions for a user
-DELETE FROM competency_submissions WHERE user_id = '<user-uuid>';
-
--- Reset competency status
-UPDATE users 
-SET competency_status = 'NOT_STARTED' 
-WHERE id = '<user-uuid>';
-```
 
 #### Manually Verify KYC
 ```sql
@@ -642,14 +463,10 @@ WHERE expires_at < NOW();
 ## Changelog
 
 ### v1.0.0 (Current)
-- ✅ Implemented answer randomization (Fisher-Yates shuffle)
-- ✅ Added 3-attempt limit (lifetime)
-- ✅ Timestamp validation on all submissions (5-min window)
-- ✅ Production-ready quiz UI with progress tracking
-- ✅ Comprehensive error handling and user feedback
-- ✅ Answer review after failed attempts
-- ✅ Attempt tracking in database
-- ✅ Security hardening across all endpoints
+- KYC registration and duplicate review remain active
+- Competency portal, quiz routes, submission/result APIs, and evaluation are retired
+- Historical competency database records are retained
+- Voucher claims use signed wallets, are independent of KYC/competency, and are limited to one issuance per wallet
 
 ### Future Enhancements
 
@@ -675,7 +492,7 @@ WHERE expires_at < NOW();
 For issues or questions:
 - Review this documentation
 - Check the troubleshooting section
-- Contact the admin team for KYC/competency issues
+- Contact the admin team for KYC review issues
 - Report bugs via `/reportbug` command
 
 ---

@@ -129,18 +129,18 @@ export const adminActionLimiter = createRateLimiter({
   message: 'Admin action limit reached. Please wait before performing more actions.'
 });
 
-// Competency test: 3 attempts per wallet (lifetime handled in DB, this is per hour)
-export const competencySubmitLimiter = createRateLimiter({
-  windowMs: 60 * 60 * 1000, // 1 hour
-  maxRequests: 5,
-  keyPrefix: 'ratelimit:competency:submit',
-  message: 'Too many competency test submissions. Please wait before trying again.'
-});
-
 // Document retrieval: 20 per admin per hour
 export const documentRetrievalLimiter = createRateLimiter({
   windowMs: 60 * 60 * 1000, // 1 hour
   maxRequests: 20,
   keyPrefix: 'ratelimit:document:retrieve',
   message: 'Document retrieval limit reached. Please wait before accessing more documents.'
+});
+
+// Voucher claims: limit signing requests per wallet to reduce abuse.
+export const voucherClaimLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  maxRequests: 5,
+  keyPrefix: 'ratelimit:voucher:claim',
+  message: 'Too many voucher claims. Please wait before trying again.'
 });

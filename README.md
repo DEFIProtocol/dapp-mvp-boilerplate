@@ -156,7 +156,8 @@ See [DEVELOPER_API_README.md](./DEVELOPER_API_README.md) for full API documentat
 
 - [Contributing Guide](./CONTRIBUTING.md) - How to contribute
 - [API Documentation](./DEVELOPER_API_README.md) - API reference
-- [KYC & Security](./KYC_COMPETENCY_SECURITY.md) - Security practices
+- [KYC & Community Voucher Security](./KYC_COMPETENCY_SECURITY.md) - Current KYC and voucher practices
+- [Archived Competency Gate Questions](./zReadMe/KYCompetencygate.md) - Preserved reference; no longer gates community membership
 
 ## 🧪 Testing
 

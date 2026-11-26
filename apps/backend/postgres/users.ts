@@ -12,7 +12,6 @@ export interface UserRow {
   watchlist?: any;
   is_verified_by_coinbase?: boolean;
   kyc_status?: string;
-  competency_status?: string;
   created_at?: string;
   updated_at?: string;
 }
@@ -106,6 +105,7 @@ export async function ensureUsersTable(pool: Pool): Promise<void> {
 
   await pool.query('CREATE EXTENSION IF NOT EXISTS "pgcrypto"');
 
+  // Keep the legacy competency_status column for existing records; application user APIs no longer expose or update it.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -150,7 +150,6 @@ export function mapUserRow(row: any): UserRow | null {
     watchlist: row.watchlist,
     is_verified_by_coinbase: row.is_verified_by_coinbase,
     kyc_status: row.kyc_status,
-    competency_status: row.competency_status,
     created_at: row.created_at,
     updated_at: row.updated_at
   };
@@ -189,7 +188,7 @@ export async function getUserByWallet(pool: Pool, address: string): Promise<User
     try {
       const cached = await redis.get(`user:${walletAddress}`);
       if (cached) {
-        return JSON.parse(cached) as UserRow;
+        return mapUserRow(JSON.parse(cached));
       }
     } catch (error) {
       console.warn("⚠️ Redis cache read failed for user:", error);
@@ -232,7 +231,6 @@ export async function createUser(pool: Pool, data: Partial<UserRow>): Promise<Us
     username, 
     is_verified_by_coinbase, 
     kyc_status,
-    competency_status,
     chain_addresses, 
     preferences,
     watchlist 
@@ -252,7 +250,6 @@ export async function createUser(pool: Pool, data: Partial<UserRow>): Promise<Us
     username: username || null,
     is_verified_by_coinbase: is_verified_by_coinbase === true,
     kyc_status: kyc_status || 'UNVERIFIED',
-    competency_status: competency_status || 'NOT_STARTED',
     chain_addresses: normalizeJsonb(chain_addresses),
     preferences: normalizeJsonb(preferences),
     watchlist: normalizeJsonb(watchlist)
@@ -260,8 +257,8 @@ export async function createUser(pool: Pool, data: Partial<UserRow>): Promise<Us
 
   try {
     const result = await pool.query(
-      `INSERT INTO users (wallet_address, email, email_verified, username, is_verified_by_coinbase, kyc_status, competency_status, chain_addresses, preferences, watchlist)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb)
+      `INSERT INTO users (wallet_address, email, email_verified, username, is_verified_by_coinbase, kyc_status, chain_addresses, preferences, watchlist)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)
        RETURNING *`,
       [
         payload.wallet_address,
@@ -270,7 +267,6 @@ export async function createUser(pool: Pool, data: Partial<UserRow>): Promise<Us
         payload.username,
         payload.is_verified_by_coinbase,
         payload.kyc_status,
-        payload.competency_status,
         payload.chain_addresses,
         payload.preferences,
         payload.watchlist
@@ -305,7 +301,6 @@ export async function updateUser(
     username, 
     is_verified_by_coinbase, 
     kyc_status,
-    competency_status,
     chain_addresses, 
     preferences,
     watchlist 
@@ -321,7 +316,6 @@ export async function updateUser(
          watchlist = COALESCE($7::jsonb, watchlist),
          is_verified_by_coinbase = COALESCE($8, is_verified_by_coinbase),
          kyc_status = COALESCE($9, kyc_status),
-         competency_status = COALESCE($10, competency_status),
          updated_at = NOW()
      WHERE id = $1
      RETURNING *`,
@@ -334,8 +328,7 @@ export async function updateUser(
       normalizeJsonb(preferences),
       normalizeJsonb(watchlist),
       is_verified_by_coinbase,
-      kyc_status ?? null,
-      competency_status ?? null
+      kyc_status ?? null
     ]
   );
 
@@ -364,7 +357,6 @@ export async function updateUserByWallet(
     username, 
     is_verified_by_coinbase, 
     kyc_status,
-    competency_status,
     chain_addresses, 
     preferences,
     watchlist 
@@ -380,7 +372,6 @@ export async function updateUserByWallet(
          watchlist = COALESCE($7::jsonb, watchlist),
          is_verified_by_coinbase = COALESCE($8, is_verified_by_coinbase),
          kyc_status = COALESCE($9, kyc_status),
-         competency_status = COALESCE($10, competency_status),
          updated_at = NOW()
      WHERE wallet_address = $1
      RETURNING *`,
@@ -393,8 +384,7 @@ export async function updateUserByWallet(
       normalizeJsonb(preferences),
       normalizeJsonb(watchlist),
       is_verified_by_coinbase,
-      kyc_status ?? null,
-      competency_status ?? null
+      kyc_status ?? null
     ]
   );
 

@@ -11,7 +11,6 @@ import { useTokens } from "../src/contexts/TokenContext";
 import { WalletBalance } from "./components/WalletBalance";
 import { Holdings } from "./components/Holdings";
 import { Watchlist } from "./components/Watchlist";
-import KycCompetencyPortal from "./KycCompetencyPortal";
 import styles from "./page.module.css";
 
 export default function AccountPage() {
@@ -72,8 +71,6 @@ export default function AccountPage() {
 
   return (
     <div className={styles.pageContainer}>
-      <KycCompetencyPortal />
-
       {/* Header */}
       <div className={styles.headerCard}>
         <div className={styles.headerLeft}>
@@ -84,9 +81,9 @@ export default function AccountPage() {
           <button
             onClick={() => router.push("/account/kyc-registration/start")}
             className={styles.kvcButton}
-            aria-label="KYC registration"
+            aria-label="Optional KYC registration"
           >
-            KYC
+            Optional KYC
           </button>
           <button
             onClick={() => router.push("/account/settings")}

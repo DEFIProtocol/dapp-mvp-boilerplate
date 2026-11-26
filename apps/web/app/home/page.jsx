@@ -27,7 +27,7 @@ const architecture = [
 		text: `The Governance Layer forms a permanent, self‑governing digital republic designed to resist corporate or governmental capture and preserve ironRelay as a neutral public good.
 
 The Congress (House of Representatives)
-Composed of humans who pass the Competency Gate. Each holds a non‑transferable, identity‑bound ERC‑1155 token granting exactly one vote per human. Enforces absolute Sybil resistance, prevents whale/bot/cartel capture. No identity may hold more than 1% of total congressional voting power.
+Community participation is open and does not require a competency test or KYC. Any future governance credential or voting eligibility is a separate policy and must not be confused with community membership. Sybil resistance and one-person-one-vote protections depend on a separately defined and implemented governance mechanism.
 
 The Senate (Chamber of Contributors)
 Composed of transferable ERC‑20 Contributor Tokens representing capital and development contributors. DAO treasury cannot sell these tokens—distributed only via retroactive public‑good grants to reward active protocol builders.

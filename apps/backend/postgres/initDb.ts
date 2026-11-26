@@ -79,6 +79,7 @@ export async function ensureCoreTables(pool: Pool): Promise<void> {
   await pool.query('CREATE EXTENSION IF NOT EXISTS "pgcrypto"');
 
   // Users
+  // Retain competency_status for historical data compatibility; it is not part of active onboarding.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -151,7 +151,7 @@ export default function KycStartPage() {
       // Reset form on success
       if (json.success) {
         setTimeout(() => {
-          window.location.href = "/account/competency-test";
+          window.location.href = "/account";
         }, 2000);
       }
     } catch (err: any) {
@@ -418,7 +418,7 @@ export default function KycStartPage() {
               <ul>
                 <li>Your data will be encrypted and securely stored</li>
                 <li>Duplicate identities are flagged for admin review</li>
-                <li>Once verified, you can proceed to the competency test</li>
+                <li>KYC verification is independent of open community membership</li>
               </ul>
             </div>
           </div>

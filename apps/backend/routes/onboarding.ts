@@ -6,8 +6,8 @@ import {
   kycSubmissionLimiter,
   statusCheckLimiter,
   adminActionLimiter,
-  competencySubmitLimiter,
-  documentRetrievalLimiter
+  documentRetrievalLimiter,
+  voucherClaimLimiter
 } from "../middleware/rateLimiter";
 
 export default function onboardingRouter(pool: Pool) {
@@ -93,7 +93,6 @@ export default function onboardingRouter(pool: Pool) {
         await onboardingHelpers.createKycIdentity(pool, user.id, identityHash, false);
         user = await userHelpers.updateUserByWallet(pool, walletAddress, {
           kyc_status: "KYC_VERIFIED",
-          competency_status: "NOT_STARTED",
         });
         return res.json({ success: true, status: user?.kyc_status, message: "KYC verified" });
       }
@@ -132,7 +131,6 @@ export default function onboardingRouter(pool: Pool) {
         success: true,
         data: {
           kyc_status: user.kyc_status,
-          competency_status: user.competency_status,
           review_task: reviewTask,
         },
       });
@@ -172,87 +170,7 @@ export default function onboardingRouter(pool: Pool) {
     }
   });
 
-  router.post("/competency/submit", competencySubmitLimiter, async (req: Request, res: Response) => {
-    try {
-      const walletAddress = validateWalletAddress(req.body?.wallet_address, res);
-      if (!walletAddress) return;
-      if (!validateSignedWalletProof(walletAddress, req.body?.message, req.body?.signature, "COMPETENCY_SUBMIT", res)) {
-        return;
-      }
-
-      const answers = req.body?.answers;
-      if (!answers || typeof answers !== "object") {
-        return res.status(400).json({ success: false, error: "answers are required" });
-      }
-
-      const user = await userHelpers.getUserByWallet(pool, walletAddress);
-      if (!user || !user.id) {
-        return res.status(404).json({ success: false, error: "User not found" });
-      }
-
-      if (user.kyc_status !== "KYC_VERIFIED") {
-        return res.status(403).json({ success: false, error: "Competency submission requires KYC_VERIFIED status" });
-      }
-
-      // Check attempt count (max 3 attempts total)
-      const attemptCount = await onboardingHelpers.getCompetencyAttemptCount(pool, user.id);
-      if (attemptCount >= 3) {
-        return res.status(403).json({ 
-          success: false, 
-          error: "Maximum attempts (3) reached. Contact support for reset." 
-        });
-      }
-
-      const { score, passed } = onboardingHelpers.evaluateCompetencyAnswers(answers);
-      await onboardingHelpers.createCompetencySubmission(pool, user.id, answers, score, passed);
-      await onboardingHelpers.updateUserCompetencyStatus(
-        pool,
-        user.id,
-        passed ? "COMPETENCY_PASSED" : "COMPETENCY_FAILED"
-      );
-
-      return res.json({ 
-        success: true, 
-        score, 
-        passed, 
-        status: passed ? "COMPETENCY_PASSED" : "COMPETENCY_FAILED",
-        attempts_used: attemptCount + 1,
-        attempts_remaining: Math.max(0, 2 - attemptCount)
-      });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ success: false, error: message });
-    }
-  });
-
-  router.get("/competency/result/:address", async (req: Request, res: Response) => {
-    try {
-      const walletAddress = validateWalletAddress(getParam(req.params.address), res);
-      if (!walletAddress) return;
-
-      const user = await userHelpers.getUserByWallet(pool, walletAddress);
-      if (!user || !user.id) {
-        return res.status(404).json({ success: false, error: "User not found" });
-      }
-
-      const attemptCount = await onboardingHelpers.getCompetencyAttemptCount(pool, user.id);
-
-      res.json({
-        success: true,
-        data: {
-          kyc_status: user.kyc_status,
-          competency_status: user.competency_status,
-          attempt_count: attemptCount,
-          attempts_remaining: Math.max(0, 3 - attemptCount),
-        },
-      });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      res.status(500).json({ success: false, error: message });
-    }
-  });
-
-  router.post("/voucher/claim", async (req: Request, res: Response) => {
+  router.post("/voucher/claim", voucherClaimLimiter, async (req: Request, res: Response) => {
     try {
       const walletAddress = validateWalletAddress(req.body?.wallet_address, res);
       if (!walletAddress) return;
@@ -260,25 +178,21 @@ export default function onboardingRouter(pool: Pool) {
         return;
       }
 
-      const voucherType = String(req.body?.voucher_type || "COMPETENCY_VOUCHER").trim();
-      const user = await userHelpers.getUserByWallet(pool, walletAddress);
-      if (!user || !user.id) {
-        return res.status(404).json({ success: false, error: "User not found" });
+      let user = await userHelpers.getUserByWallet(pool, walletAddress);
+      if (!user) {
+        try {
+          user = await userHelpers.createUser(pool, { wallet_address: walletAddress });
+        } catch (error) {
+          // A parallel, valid claim may have created the wallet profile first.
+          user = await userHelpers.getUserByWallet(pool, walletAddress);
+          if (!user) throw error;
+        }
+      }
+      if (!user?.id) {
+        return res.status(500).json({ success: false, error: "Unable to create or load user" });
       }
 
-      if (user.kyc_status !== "KYC_VERIFIED" || user.competency_status !== "COMPETENCY_PASSED") {
-        return res.status(403).json({
-          success: false,
-          error: "Voucher claim requires KYC_VERIFIED and COMPETENCY_PASSED status",
-        });
-      }
-
-      const identity = await onboardingHelpers.getKycIdentityByUser(pool, user.id);
-      if (!identity) {
-        return res.status(400).json({ success: false, error: "No verified KYC identity found" });
-      }
-
-      const existingVoucher = await onboardingHelpers.getVoucherIssuanceByHash(pool, identity.identity_hash);
+      const existingVoucher = await onboardingHelpers.getVoucherIssuanceByUser(pool, user.id);
       if (existingVoucher) {
         return res.json({
           success: true,
@@ -290,20 +204,34 @@ export default function onboardingRouter(pool: Pool) {
         });
       }
 
+      const identityHash = onboardingHelpers.deriveCommunityVoucherIdentityHash(walletAddress);
       const payload = {
         wallet_address: walletAddress,
-        identity_hash: identity.identity_hash,
-        voucher_type: voucherType,
+        identity_hash: identityHash,
+        voucher_type: "COMMUNITY_VOUCHER",
         issued_at: Math.floor(Date.now() / 1000),
       };
       const signature = await onboardingHelpers.signVoucherPayload(payload);
-      const voucher = await onboardingHelpers.createVoucherIssuance(pool, user.id, identity.identity_hash, payload, signature);
+      const voucher = await onboardingHelpers.createVoucherIssuance(
+        pool,
+        user.id,
+        identityHash,
+        payload,
+        signature
+      );
 
       if (!voucher) {
         return res.status(500).json({ success: false, error: "Failed to create voucher issuance" });
       }
 
-      return res.json({ success: true, voucher: { payload, signature } });
+      return res.json({
+        success: true,
+        alreadyIssued: voucher.voucher_signature !== signature,
+        voucher: {
+          payload: voucher.voucher_payload,
+          signature: voucher.voucher_signature,
+        },
+      });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       res.status(500).json({ success: false, error: message });
@@ -319,7 +247,6 @@ export default function onboardingRouter(pool: Pool) {
           rt.id as review_task_id,
           rt.user_id,
           rt.identity_hash,
-          rt.duplicate_of_user_id,
           rt.status,
           rt.created_at,
           u.wallet_address,
@@ -327,7 +254,6 @@ export default function onboardingRouter(pool: Pool) {
           u.created_at as user_created_at,
           dup_u.wallet_address as duplicate_wallet_address
         FROM kyc_review_tasks rt
-        JOIN users u ON rt.user_id = u.id
         LEFT JOIN users dup_u ON rt.duplicate_of_user_id = dup_u.id
         WHERE rt.status = 'PENDING'
         ORDER BY rt.created_at ASC

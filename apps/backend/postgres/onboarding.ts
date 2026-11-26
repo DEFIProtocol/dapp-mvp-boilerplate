@@ -3,7 +3,6 @@ import { ethers } from "ethers";
 import { Pool } from "pg";
 import {
   normalizeAddress,
-  createUser,
   getUserByWallet,
   updateUserByWallet,
   UserRow,
@@ -15,12 +14,6 @@ export type KycStatus =
   | "PENDING_REVIEW"
   | "KYC_VERIFIED"
   | "KYC_REJECTED";
-
-export type CompetencyStatus =
-  | "NOT_STARTED"
-  | "IN_PROGRESS"
-  | "COMPETENCY_PASSED"
-  | "COMPETENCY_FAILED";
 
 export interface KycIdentityRow {
   id: string;
@@ -49,15 +42,6 @@ export interface VoucherIssuanceRow {
   voucher_payload: any;
   voucher_signature: string;
   issued_at: string;
-}
-
-export interface CompetencySubmissionRow {
-  id: string;
-  user_id: string;
-  answers: any;
-  score: number;
-  passed: boolean;
-  submitted_at: string;
 }
 
 export interface VoucherPayload {
@@ -136,6 +120,20 @@ export function deriveIdentityHash(rawData: unknown): string {
   return `0x${hash}`;
 }
 
+/**
+ * Creates a stable, wallet-scoped bytes32 value for open community vouchers.
+ * The legacy EIP-712 field is still named identity_hash for compatibility.
+ */
+export function deriveCommunityVoucherIdentityHash(walletAddress: string): string {
+  const normalizedWallet = normalizeAddress(walletAddress);
+  if (!/^0x[a-f0-9]{40}$/.test(normalizedWallet)) {
+    throw new Error("A valid wallet address is required to derive the voucher identity hash");
+  }
+  return ethers.keccak256(
+    ethers.toUtf8Bytes(`ironRelay:community-voucher:${normalizedWallet}`)
+  );
+}
+
 export function encryptKycPayload(rawData: unknown): {
   payload: Buffer;
   metadata: { algorithm: string; iv: string; tag: string };
@@ -173,24 +171,31 @@ export function decryptKycPayload(
 }
 
 export function parseSignedWalletMessage(message: string): SignedWalletMessage {
+  let payload: any;
   try {
-    const payload = JSON.parse(message);
-    if (
-      typeof payload.action !== "string" ||
-      typeof payload.wallet_address !== "string" ||
-      (typeof payload.timestamp !== "number" && typeof payload.timestamp !== "string")
-    ) {
-      throw new Error("Invalid signed wallet message schema");
-    }
-
-    return {
-      action: payload.action,
-      wallet_address: normalizeAddress(payload.wallet_address),
-      timestamp: Number(payload.timestamp),
-    };
-  } catch (error) {
+    payload = JSON.parse(message);
+  } catch {
     throw new Error("Signed wallet message must be valid JSON");
   }
+
+  if (
+    typeof payload.action !== "string" ||
+    typeof payload.wallet_address !== "string" ||
+    (typeof payload.timestamp !== "number" && typeof payload.timestamp !== "string")
+  ) {
+    throw new Error("Invalid signed wallet message schema");
+  }
+
+  const timestamp = Number(payload.timestamp);
+  if (!Number.isSafeInteger(timestamp)) {
+    throw new Error("Signed wallet message timestamp must be a valid integer");
+  }
+
+  return {
+    action: payload.action,
+    wallet_address: normalizeAddress(payload.wallet_address),
+    timestamp,
+  };
 }
 
 export function verifyWalletProof(
@@ -283,6 +288,7 @@ export async function ensureOnboardingTables(pool: Pool): Promise<void> {
       resolved_at TIMESTAMP
     )
   `);
+  // Legacy competency records are retained for audit/rollback; retired routes no longer insert submissions.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS competency_submissions (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -378,18 +384,6 @@ export async function findKycIdentityByHash(
   return result.rows[0] ?? null;
 }
 
-export async function getKycIdentityByUser(
-  pool: Pool,
-  userId: string
-): Promise<KycIdentityRow | null> {
-  await ensureOnboardingTables(pool);
-  const result = await pool.query(
-    `SELECT * FROM kyc_identities WHERE user_id = $1`,
-    [userId]
-  );
-  return result.rows[0] ?? null;
-}
-
 export async function createKycReviewTask(
   pool: Pool,
   userId: string,
@@ -430,43 +424,14 @@ export async function updateUserKycStatus(
   return result.rows[0] ?? null;
 }
 
-export async function updateUserCompetencyStatus(
+export async function getVoucherIssuanceByUser(
   pool: Pool,
-  userId: string,
-  status: CompetencyStatus
-): Promise<UserRow | null> {
-  const result = await pool.query(
-    `UPDATE users SET competency_status = $2, updated_at = NOW() WHERE id = $1 RETURNING *`,
-    [userId, status]
-  );
-  return result.rows[0] ?? null;
-}
-
-export async function createCompetencySubmission(
-  pool: Pool,
-  userId: string,
-  answers: any,
-  score: number,
-  passed: boolean
-): Promise<CompetencySubmissionRow | null> {
-  await ensureOnboardingTables(pool);
-  const result = await pool.query(
-    `INSERT INTO competency_submissions (user_id, answers, score, passed)
-     VALUES ($1, $2::jsonb, $3, $4)
-     RETURNING *`,
-    [userId, answers, score, passed]
-  );
-  return result.rows[0] ?? null;
-}
-
-export async function getVoucherIssuanceByHash(
-  pool: Pool,
-  identityHash: string
+  userId: string
 ): Promise<VoucherIssuanceRow | null> {
   await ensureOnboardingTables(pool);
   const result = await pool.query(
-    `SELECT * FROM voucher_issuances WHERE identity_hash = $1`,
-    [identityHash]
+    `SELECT * FROM voucher_issuances WHERE user_id = $1`,
+    [userId]
   );
   return result.rows[0] ?? null;
 }
@@ -512,50 +477,6 @@ export async function createVoucherIssuance(
   } finally {
     client.release();
   }
-}
-
-export function evaluateCompetencyAnswers(
-  answers: Record<string, number>
-): { score: number; passed: boolean } {
-  // Answer key: maps question ID to the index of the correct answer (0-3)
-  // All correct answers are at index 0 in the original question array
-  const answerKey: Record<string, number> = {
-    q1: 0,  // "The US Dollar and Eurodollar markets"
-    q2: 0,  // "It temporarily suppresses market prices..."
-    q3: 0,  // "They lack sovereign debt-printing capacity..."
-    q4: 0,  // "It minimizes trust by using an immutable..."
-    q5: 0,  // "They utilize distributed validation..."
-    q6: 0,  // "To hedge risks and transfer price volatility..."
-    q7: 0,  // "It distorts price discovery..."
-    q8: 0,  // "To provide Sybil resistance..."
-    q9: 0,  // "It breaks supply-demand balance..."
-    q10: 0, // "They eliminate buffers and consolidate lanes..."
-  };
-
-  let score = 0;
-  for (const [question, correctAnswerIndex] of Object.entries(answerKey)) {
-    const submittedIndex = answers[question];
-    if (submittedIndex === correctAnswerIndex) {
-      score += 1;
-    }
-  }
-
-  return {
-    score,
-    passed: score === Object.keys(answerKey).length,
-  };
-}
-
-export async function getCompetencyAttemptCount(
-  pool: Pool,
-  userId: string
-): Promise<number> {
-  await ensureOnboardingTables(pool);
-  const result = await pool.query(
-    `SELECT COUNT(*) as count FROM competency_submissions WHERE user_id = $1`,
-    [userId]
-  );
-  return parseInt(result.rows[0]?.count || "0", 10);
 }
 
 export async function approveKycReview(

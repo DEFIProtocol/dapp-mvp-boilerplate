@@ -17,14 +17,14 @@ export default function KycRegistrationPage() {
         <h1 className={styles.actionTitle}>KYC Registration</h1>
         <p className={styles.actionInfo}>
           {isVerified
-            ? "Your identity verification is complete. You are now eligible to continue through the DAO onboarding flow."
-            : "Complete KYC registration to join the DAO and qualify for governance voucher issuance. This page will guide you to the next step in the onboarding flow."}
+            ? "Your identity verification is complete. KYC is separate from open community membership."
+            : "KYC is optional and is not required to join the open community. Complete registration only if you need identity verification for a KYC-dependent service."}
         </p>
         <button
           className={styles.actionButton}
-          onClick={() => router.push(isVerified ? "/account/competency-test" : "/account/kyc-registration/start")}
+          onClick={() => router.push(isVerified ? "/account" : "/account/kyc-registration/start")}
         >
-          {isVerified ? "Continue to competency test" : "Open KYC registration"}
+          {isVerified ? "Return to account" : "Open KYC registration"}
         </button>
         <p className={styles.actionNote}>
           {isConnected

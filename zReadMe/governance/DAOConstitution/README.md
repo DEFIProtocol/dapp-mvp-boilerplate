@@ -39,22 +39,18 @@ The DAO does not:
 The DAO's authority is limited to the protocol itself.
 Article III - Identity & Membership (Revised)
 Section 1 - Identity Credential
-Membership in ironRelay requires passing the Competency Gate, which issues a
-non-transferable, cryptographic uniqueness credential.
-This credential verifies that each participant is a single human, without revealing personal
-identity.
-The DAO verifies uniqueness, not identity.
+Community membership in ironRelay is open and does not require KYC or a competency test.
+Any future identity or uniqueness credential for governance is separate from community
+membership and requires its own approved design and privacy review. No current process
+should be represented as proving one-human-one-wallet or absolute Sybil resistance.
 Section 2 - One Human, One Identity Slot
-Each credential represents one governance identity.
-A member may not create multiple identities, transfer their credential, or delegate governance
-rights.
+Any future credential policy must define its governance identity and rules for duplicate
+credentials, transfer, and delegation. These controls are not prerequisites for joining the
+open community and are not currently enforced by the retired competency quiz.
 Section 3 - Membership Rights
-Members with a valid credential may:
-· submit proposals
-· vote on governance matters
-· hold operational roles
-· participate in committees
-· access member-only communication channels
+Community participation is open. Proposal, voting, committee, or operational-role
+eligibility may be subject to a separate adopted governance or role policy; it is not a
+condition of joining the community.
 Section 4 - Membership Responsibilities
 Members must:
 · uphold network neutrality
@@ -67,22 +63,24 @@ The DAO may revoke a credential for:
 · Sybil behavior
 · malicious activity
 · repeated protocol violations
-Revoked members may not re-enter the system by retaking the Competency Gate.
+Community membership and any governance credential are distinct; credential revocation
+does not redefine the open community join policy. Re-entry and re-issuance rules must be
+defined by the policy governing that credential.
 Section 6 - Privacy Guarantees
-ironRelay does not collect:
+Open community membership does not require disclosure of:
 · personal identity data
 · biometrics
 · government IDs
 · location data
-The uniqueness credential contains no personally identifiable information.
-Members may participate pseudonymously.
+Community members may participate pseudonymously where the relevant service permits it.
+Optional KYC services separately collect identity information, and any future join form or
+governance credential must publish its own data-handling rules before launch.
 Article IV - Governance Rights & Legislative Structure (Revised)
 Section 1 - Bicameral Legislature
 The ironRelay DAO operates a bicameral legislative system consisting of:
 1. The Congress (House of Representatives)  
-· composed of members holding a valid, non-transferable ERC‑1155 Competency Credential
-· each credential grants one vote
-· credentials may be transferred only peer‑to‑peer between individuals who have passed the Competency Gate
+· governance eligibility is separate from open community membership
+· credential requirements, voting weight, and transfer rules must be specified by an adopted governance-credential policy
 2. The Senate (Chamber of Contributors)  
 · composed of holders of the ERC‑20 Contributor Token
 · tokens are freely transferable and may be sold on open markets
@@ -156,7 +154,8 @@ To hold a role, a member must:
 · comply with node standards
 · maintain operational reliability
 · adhere to safety and neutrality protocols
-General governance competency tests do not apply to operational roles.
+Community admission is open; any future role-specific qualification is separate from the
+retired competency quiz and must be documented by the policy governing that role.
 Section 3 - Role Powers
 Role holders may:
 · execute protocol-defined responsibilities
